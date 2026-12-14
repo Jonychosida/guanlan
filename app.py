@@ -33,6 +33,9 @@ def init_db():
             symbol TEXT, name TEXT, UNIQUE(kind, code))""")
         c.execute("""CREATE TABLE IF NOT EXISTS cache(
             key TEXT PRIMARY KEY, value TEXT, ts REAL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS positions(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, code TEXT,
+            symbol TEXT, name TEXT, buy_price REAL, qty REAL)""")
         cols = [r[1] for r in c.execute("PRAGMA table_info(watchlist)")]
         for col in ("alert_pct REAL", "buy_price REAL", "qty REAL"):
             if col.split()[0] not in cols:
@@ -382,6 +385,18 @@ def series(kind, code, symbol, interval):
                                 float(k[2])])
             except Exception:
                 pts = []
+            if not pts:  # 兜底新浪日K
+                d = fetch("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                          f"CN_MarketData.getKLineData?symbol={code}&scale=240&ma=no&datalen=90",
+                          ttl=300)
+                if isinstance(d, list):
+                    for k in d:
+                        try:
+                            t = datetime.strptime(k["day"], "%Y-%m-%d")
+                            pts.append([int(t.replace(tzinfo=timezone.utc).timestamp() * 1000),
+                                        float(k["close"])])
+                        except Exception:
+                            pass
     else:  # 港股/美股: Yahoo 图表接口
         ysym = (code[2:].lstrip("0").zfill(4) + ".HK") if kind == "hk" else code[2:]
         iv, rng = {"minute": ("1m", "1d"), "hour": ("60m", "1mo"),
@@ -502,9 +517,56 @@ def watchlist_items(page=1, per=100):
         item["alert_hit"] = bool(r["alert_pct"] and item.get("change_pct") is not None
                                  and abs(item["change_pct"]) >= r["alert_pct"])
         items.append(item)
+    # 近7天小走势线: 并行取日线, 最多等4秒, 超时/失败留空不拖慢页面
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        def _spark(it):
+            pts = series(it["kind"], it["code"], it["symbol"], "day")
+            return [[t, v] for t, v in pts[-7:]]
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_spark, it) for it in items]
+            for it, fu in zip(items, futs):
+                try:
+                    it["spark"] = fu.result(timeout=4)
+                except Exception:
+                    it["spark"] = []
+    except Exception:
+        for it in items:
+            it.setdefault("spark", [])
     return {"items": items, "page": page, "total": total,
             "pages": math.ceil(total / per) if total else 1,
             "has_next": page * per < total}
+
+def positions_items():
+    """模拟持仓: 补现价算成本/市值/盈亏。只模拟, 不用真钱。"""
+    init_db()
+    with db() as c:
+        rows = c.execute("SELECT * FROM positions ORDER BY id").fetchall()
+    quotes = tencent_quotes([r["code"] for r in rows if r["kind"] != "crypto"])
+    items = []
+    for r in rows:
+        if r["kind"] == "crypto":
+            d = detail(r["kind"], r["code"])
+        elif r["code"] in quotes:
+            d = stock_item(r["kind"], r["code"], quotes[r["code"]], name=r["name"])
+        else:
+            d = None
+        price = d.get("price") if d else None
+        cost = round(r["buy_price"] * r["qty"], 2)
+        item = {"id": r["id"], "kind": r["kind"], "code": r["code"],
+                "symbol": r["symbol"], "name": r["name"],
+                "title": (d or {}).get("title") or f"{r['symbol']} · {r['name']}",
+                "buy_price": r["buy_price"], "qty": r["qty"],
+                "price": price, "change_pct": (d or {}).get("change_pct"),
+                "currency": (d or {}).get("currency") or
+                            {"a": "CNY", "hk": "HKD"}.get(r["kind"], "USD"),
+                "cost": cost,
+                "value": round(price * r["qty"], 2) if price else None,
+                "pnl": round((price - r["buy_price"]) * r["qty"], 2) if price else None,
+                "pnl_pct": round((price / r["buy_price"] - 1) * 100, 2)
+                           if price and r["buy_price"] else None}
+        items.append(item)
+    return {"items": items}
 
 def daily_report_html():
     """一键导出日报: 自选行情 + 大事件 + 情绪, 一页可打印HTML。"""
@@ -638,9 +700,19 @@ p{line-height:1.75;color:#333}.sub{color:#666}.up{color:#0a8a4a}.down{color:#d43
 .price{font-size:42px;font-weight:700;margin:10px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 28px}
 .stat{padding:12px 0;border-bottom:1px solid #eee}.stat b{display:block;font-size:18px;margin-top:4px}
-canvas{width:100%;height:280px;display:block}
+canvas{width:100%;height:280px;display:block}.tip{position:absolute;background:#111;color:#fff;padding:6px 10px;border-radius:6px;font-size:13px;pointer-events:none;display:none;z-index:5}
 footer{border-top:1px solid #ddd;padding:22px 20px;color:#666;font-size:13px;line-height:1.7;max-width:980px;margin:0 auto}
-input[type=range]{width:100%}.ctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.ctl input{width:86px;padding:6px 8px;border:1px solid #ccc;border-radius:6px;font-size:13px}.alert{color:#d43a2f;font-weight:700}.hit{border-left:3px solid #d43a2f;padding-left:10px}.tag{font-size:12px;border:1px solid #ccc;border-radius:999px;padding:2px 9px;color:#555}
+input[type=range]{width:100%}
+.pos-card{border:1px solid #e5e5e5;border-radius:12px;padding:18px;margin:14px 0}
+.pos-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.pos-pnl{font-size:26px;font-weight:700;text-align:right}
+.pos-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px 24px;margin-top:14px}
+.pos-grid .stat{border-bottom:0;padding:4px 0}
+.form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.form input,.form select{padding:8px 10px;border:1px solid #ccc;border-radius:6px;font-size:14px}
+.spark-wrap{position:relative;width:140px;margin-top:8px}
+canvas.spark{width:140px;height:40px}
+.pay-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 28px}.ctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.ctl input{width:86px;padding:6px 8px;border:1px solid #ccc;border-radius:6px;font-size:13px}.alert{color:#d43a2f;font-weight:700}.hit{border-left:3px solid #d43a2f;padding-left:10px}.tag{font-size:12px;border:1px solid #ccc;border-radius:999px;padding:2px 9px;color:#555}
 </style></head><body>
 <header><a class="name" href="/">观澜</a><span class="small">股票与虚拟货币现价及大事件报道系统</span>
 <input id="q" placeholder="搜索代码或名称, 如 ETH / 600519 / 茅台 / AAPL" onkeydown="if(event.key==='Enter')location.href='/search?q='+encodeURIComponent(this.value)"></header>
@@ -707,21 +779,37 @@ let ctl='';
 if(watchTab==='alert')ctl=`<div class="ctl" style="margin-top:8px"><span class="small">今日涨跌达到</span>
 <input id="al-${i.kind}-${i.code}" type="number" step="0.1" min="0" value="${i.alert_pct??''}" placeholder="如 3"><span class="small">% 时标红提醒</span>
 <button class="btn ghost" onclick="saveWatch('${i.kind}','${i.code}')">保存</button></div>`;
-else if(watchTab==='pos')ctl=`<div class="ctl" style="margin-top:8px"><span class="small">买入价</span>
-<input id="bp-${i.kind}-${i.code}" type="number" step="any" min="0" value="${i.buy_price??''}">
-<span class="small">数量</span><input id="qt-${i.kind}-${i.code}" type="number" step="any" min="0" value="${i.qty??''}">
-<button class="btn ghost" onclick="saveWatch('${i.kind}','${i.code}')">保存</button></div>
-${i.pnl!=null?`<div class="small">模拟持仓盈亏 <b class="${i.pnl>=0?'up':'down'}">${i.pnl>=0?'+':''}${i.pnl} (${i.pnl_pct>=0?'+':''}${i.pnl_pct}%)</b></div>`:''}`;
+else if(watchTab==='pos')ctl='';
 else ctl=`<div class="ctl" style="margin-top:8px"><button class="btn ghost" onclick="removeWatch('${i.kind}','${i.code}')">移除</button></div>`;
-return `<div class="row ${hit?'hit':''}" style="align-items:flex-start"><div style="flex:1;min-width:200px">${head}${ctl}</div>
+const spark=(i.spark&&i.spark.length>1)?`<div class="spark-wrap"><canvas class="spark" data-spark='${JSON.stringify(i.spark)}' data-cur="${i.currency}"></canvas><div class="small">近7天</div></div>`:'';
+return `<div class="row ${hit?'hit':''}" style="align-items:flex-start"><div style="flex:1;min-width:200px">${head}${spark}${ctl}</div>
 <div class="p"><b>${fmt(i.price,i.currency)}</b><div>${pct(i.change_pct)}</div></div></div>`}
+function drawSparks(){document.querySelectorAll('canvas.spark').forEach(cv=>{
+let pts;try{pts=JSON.parse(cv.dataset.spark)}catch(e){return}
+if(!pts||pts.length<2)return;
+const ctx=cv.getContext('2d'),W=cv.width=280,H=cv.height=80;
+const vs=pts.map(x=>x[1]),min=Math.min(...vs),max=Math.max(...vs),rg=(max-min)||1;
+const X=i=>6+(W-12)*i/(pts.length-1),Y=v=>8+(H-16)*(1-(v-min)/rg);
+const up=vs[vs.length-1]>=vs[0];
+ctx.beginPath();pts.forEach((x,i)=>i?ctx.lineTo(X(i),Y(x[1])):ctx.moveTo(X(i),Y(x[1])));
+ctx.strokeStyle=up?'#0a8a4a':'#d43a2f';ctx.lineWidth=3;ctx.stroke();
+cv.onmousemove=e=>{const r=cv.getBoundingClientRect();
+let tip=cv.parentElement.querySelector('.tip');
+if(!tip){tip=document.createElement('div');tip.className='tip';cv.parentElement.appendChild(tip)}
+const i=Math.max(0,Math.min(pts.length-1,Math.round((e.clientX-r.left)/r.width*(pts.length-1))));
+const d=new Date(pts[i][0]);
+tip.textContent=(d.getMonth()+1)+'/'+d.getDate()+'  '+fmt(pts[i][1],cv.dataset.cur);
+tip.style.display='block';tip.style.left=Math.min(r.width-110,e.clientX-r.left+10)+'px';
+tip.style.top=(e.clientY-r.top-28)+'px'};
+cv.onmouseleave=()=>{const t=cv.parentElement.querySelector('.tip');if(t)t.style.display='none'}})}
 async function watchlistPage(){main.innerHTML=`<h1>我的市场</h1>
 <div class="tabs">${[['list','自选列表'],['alert','价格提醒'],['pos','持仓模拟']].map(([k,t])=>
 `<button class="${watchTab===k?'on':''}" onclick="watchTab='${k}';watchlistPage()">${t}</button>`).join('')}</div>
 ${watchTab==='alert'?'<p class="sub">今日涨跌达到设定百分比时标红提醒。</p>':watchTab==='pos'?'<p class="sub">填买入价和数量自动算盈亏, 只是模拟, 不用真钱。</p>':'<p><a class="btn" href="/api/report">一键导出日报</a></p>'}
 <div id="watch">加载中</div>`;
 const d=await api('/api/watchlist?page=1&per=100');window._watchItems=d.items;
-$('#watch').innerHTML=d.items.length?d.items.map(watchRow).join(''):'<p class="sub">暂无自选。</p>'}
+if(watchTab==='pos'){renderPositions();return}
+$('#watch').innerHTML=d.items.length?d.items.map(watchRow).join(''):'<p class="sub">暂无自选。</p>';drawSparks()}
 window.saveWatch=async(kind,code)=>{const cur=(window._watchItems||[]).find(i=>i.kind===kind&&i.code===code)||{};
 const v=(id,old)=>{const el=document.getElementById(id);if(!el)return old??null;
 const x=parseFloat(el.value);return isNaN(x)?null:x};
@@ -729,6 +817,74 @@ await api('/api/watchlist/update',{method:'POST',headers:{'Content-Type':'applic
 body:JSON.stringify({kind,code,alert_pct:v(`al-${kind}-${code}`,cur.alert_pct),
 buy_price:v(`bp-${kind}-${code}`,cur.buy_price),qty:v(`qt-${kind}-${code}`,cur.qty)})});watchlistPage()};
 window.removeWatch=async(kind,code)=>{await api('/api/watchlist',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,code})});watchlistPage()};
+const KIND={crypto:'虚拟币',a:'A股',hk:'港股',us:'美股'};
+window._posPick=null;window._posEdit=null;
+async function renderPositions(){
+const d=await api('/api/positions');const items=d.items||[];window._positions=items;
+const tot={};items.forEach(i=>{const t=tot[i.currency]=tot[i.currency]||{cost:0,value:0,pnl:0};
+t.cost+=i.cost||0;t.value+=i.value||0;t.pnl+=i.pnl||0});
+const totHtml=Object.entries(tot).map(([c,t])=>`<div class="stat"><span class="small">合计(${c}) 成本 ${fmt(t.cost,c)} · 市值 ${fmt(t.value,c)}</span>
+<b class="${t.pnl>=0?'up':'down'}">盈亏 ${t.pnl>=0?'+':''}${fmt(t.pnl,c)}</b></div>`).join('');
+const watchOpts=(window._watchItems||[]).map((i,idx)=>`<option value="${idx}">${esc(i.title)}</option>`).join('');
+const form=`<h2>添加模拟持仓</h2>
+<div class="form"><select id="posWatch" onchange="pickWatch(this.value)"><option value="">从自选选择…</option>${watchOpts}</select>
+<input id="posQ" placeholder="或搜索代码/名称" style="min-width:180px">
+<button class="btn ghost" onclick="searchPos()">搜索</button></div>
+<div id="posRes"></div>
+<div class="form"><span id="posPickName" class="small">${window._posPick?('已选: '+esc(window._posPick.title)):'还没选标的'}</span>
+<input id="posBuy" type="number" step="any" min="0" placeholder="买入价">
+<input id="posQty" type="number" step="any" min="0" placeholder="数量">
+<button class="btn" onclick="addPos()">添加</button><span id="posMsg" class="small"></span></div>`;
+const cards=items.map(i=>{
+const editing=window._posEdit===i.id;
+const grid=[['买入价',fmt(i.buy_price,i.currency)],['数量',i.qty],['现价',fmt(i.price,i.currency)],
+['成本',fmt(i.cost,i.currency)],['市值',fmt(i.value,i.currency)],['今日涨跌',pct(i.change_pct)||'—']]
+.map(([t,v])=>`<div class="stat"><span class="small">${t}</span><b>${v}</b></div>`).join('');
+const edit=editing?`<div class="form"><input id="eb-${i.id}" type="number" step="any" min="0" value="${i.buy_price}">
+<input id="eq-${i.id}" type="number" step="any" min="0" value="${i.qty}">
+<button class="btn" onclick="savePos(${i.id})">保存</button>
+<button class="btn ghost" onclick="window._posEdit=null;renderPositions()">取消</button></div>`:'';
+return `<div class="pos-card"><div class="pos-head">
+<div><a class="t" style="font-weight:600;font-size:18px" href="/asset?kind=${i.kind}&code=${encodeURIComponent(i.code)}&symbol=${encodeURIComponent(i.symbol)}">${esc(i.title)}</a>
+ <span class="tag">${KIND[i.kind]||i.kind}</span></div>
+<div class="pos-pnl ${i.pnl==null?'':(i.pnl>=0?'up':'down')}">${i.pnl==null?'—':((i.pnl>=0?'+':'')+fmt(i.pnl,i.currency))}
+<div class="small" style="font-weight:400">${i.pnl_pct==null?'':((i.pnl_pct>=0?'+':'')+i.pnl_pct.toFixed(2)+'%')}</div></div></div>
+<div class="pos-grid">${grid}</div>${edit}
+<div class="form"><button class="btn ghost" onclick="window._posEdit=${i.id};renderPositions()">修改</button>
+<button class="btn ghost" onclick="delPos(${i.id})">删除</button></div></div>`}).join('');
+$('#watch').innerHTML=(totHtml?`<div class="grid">${totHtml}</div>`:'')+form
++(cards||'<p class="sub">暂无模拟持仓, 在上面添加一笔。</p>')}
+window.pickWatch=idx=>{if(idx==='')return;const i=window._watchItems[+idx];
+window._posPick={kind:i.kind,code:i.code,symbol:i.symbol,name:i.name,title:i.title};
+$('#posPickName').textContent='已选: '+i.title;
+if(i.price)$('#posBuy').value=i.price};
+window.searchPos=async()=>{const q=$('#posQ').value.trim();if(!q)return;
+$('#posRes').innerHTML='搜索中…';
+const d=await api('/api/search?q='+encodeURIComponent(q));
+const all=[...(d.crypto||[]),...(d.stocks||[])];window._posRes=all;
+$('#posRes').innerHTML=all.length?all.slice(0,10).map((i,idx)=>
+`<div class="row"><div><b>${esc(i.title)}</b> <span class="tag">${KIND[i.kind]||i.kind}</span></div>
+<div>${fmt(i.price,i.currency)} <button class="btn ghost" onclick="pickRes(${idx})">选这个</button></div></div>`).join('')
+:'<p class="sub">没有找到, 换个代码或名称。</p>'};
+window.pickRes=idx=>{const i=window._posRes[idx];
+window._posPick={kind:i.kind,code:i.code,symbol:i.symbol,name:i.name,title:i.title};
+$('#posPickName').textContent='已选: '+i.title;
+if(i.price)$('#posBuy').value=i.price};
+window.addPos=async()=>{const bp=parseFloat($('#posBuy').value),qt=parseFloat($('#posQty').value);
+if(!window._posPick){$('#posMsg').textContent='先选标的';return}
+if(!(bp>0)||!(qt>0)){$('#posMsg').textContent='买入价和数量必须大于0';return}
+const r=await api('/api/positions',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({...window._posPick,buy_price:bp,qty:qt})});
+if(r.error){$('#posMsg').textContent=r.error;return}
+window._posPick=null;renderPositions()};
+window.savePos=async id=>{const bp=parseFloat(document.getElementById('eb-'+id).value);
+const qt=parseFloat(document.getElementById('eq-'+id).value);
+if(!(bp>0)||!(qt>0)){alert('买入价和数量必须大于0');return}
+await api('/api/positions',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({id,buy_price:bp,qty:qt})});
+window._posEdit=null;renderPositions()};
+window.delPos=async id=>{await api('/api/positions',{method:'DELETE',
+headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});renderPositions()};
 
 let rankKind='crypto';
 async function rankingsPage(){dataTab='rank';dataPage()}
@@ -776,7 +932,16 @@ ctx.fillStyle='#777';ctx.font='24px sans-serif';
 const f=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 ctx.fillText(f(pts[0][0]),30,H-18);const last=f(pts[pts.length-1][0]);
 ctx.fillText(last,W-30-ctx.measureText(last).width,H-18);
-ctx.fillText(max.toLocaleString(),30,34);ctx.fillText(min.toLocaleString(),30,H-66)}
+ctx.fillText(max.toLocaleString(),30,34);ctx.fillText(min.toLocaleString(),30,H-66);
+cv._pts=pts;cv._X=X;cv.onmousemove=e=>{const r=cv.getBoundingClientRect();
+let tip=cv.parentElement.querySelector('.tip');if(!tip){cv.parentElement.style.position='relative';
+tip=document.createElement('div');tip.className='tip';cv.parentElement.appendChild(tip)}
+const i=Math.max(0,Math.min(pts.length-1,Math.round((e.clientX-r.left)/r.width*(pts.length-1))));
+const p=pts[i],d=new Date(p[0]);
+tip.textContent=(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+'  '+Number(p[1]).toLocaleString('en-US',{maximumFractionDigits:p[1]<1?6:2});
+tip.style.display='block';tip.style.left=Math.min(r.width-150,e.clientX-r.left+12)+'px';
+tip.style.top=(e.clientY-r.top-10)+'px'};
+cv.onmouseleave=()=>{const t=cv.parentElement.querySelector('.tip');if(t)t.style.display='none'}}
 
 let dataTab='rank';
 async function dataPage(){main.innerHTML=`<h1>数据</h1>
@@ -868,26 +1033,79 @@ basics:['投资基础指南',`<p>股票是公司所有权的一部分, 价格随
 options:['期权策略入门',`<p>期权是约定在未来以约定价格买入或卖出的权利。买方支付权利金, 最大亏损通常限于权利金; 卖方收取权利金, 风险可能更大。</p>
 <p>看涨期权在价格上涨时价值增加, 看跌期权在价格下跌时价值增加。跨式组合同时买入看涨与看跌, 赌的是大幅波动而不是方向。</p>
 <p>理解期权先看三件事: 最大亏损、最大收益、收支平衡点。可用回报可视化工具拖动价格观察曲线形状。</p>`],
-payoff:['回报可视化工具',`<p>拖动滑块改变到期价格, 观察不同策略的盈亏曲线。纯演示, 数字为示例。</p>
-<div class="tabs"><button id="pCall" class="on" onclick="setPayoff('call')">买入看涨</button>
-<button id="pPut" onclick="setPayoff('put')">买入看跌</button>
-<button id="pStraddle" onclick="setPayoff('straddle')">跨式组合</button></div>
-<p>到期价格: <b id="pPrice">100</b></p><input type="range" id="pRange" min="50" max="150" value="100" oninput="drawPayoff()">
-<canvas id="pCv"></canvas><p id="pNote"></p>
+payoff:['回报可视化工具',`<p>行权价 K=100。拖动到期股价和权利金, 看四种策略每股盈亏曲线。纯演示, 数字为示例, 不构成投资建议。</p>
+<div class="tabs" id="pTabs">${[['call','买入看涨'],['put','买入看跌'],['straddle','跨式组合'],['stock','直接持有股票']]
+.map(([k,t])=>`<button data-k="${k}" class="${k==='call'?'on':''}" onclick="setPayoff('${k}')">${t}</button>`).join('')}</div>
+<p>到期股价: <b id="pPrice">115</b></p>
+<input type="range" id="pRange" min="50" max="150" step="1" value="115" oninput="drawPayoff()">
+<div id="pPremWrap"><p>权利金(每股): <b id="pPremVal">5</b></p>
+<input type="range" id="pPrem" min="1" max="15" step="0.5" value="5" oninput="drawPayoff()"></div>
+<div style="position:relative"><canvas id="pCv"></canvas></div>
+<div class="pay-stats" id="pStats"></div>
+<p class="small" id="pFormula"></p>
 <script>var payoffKind='call';
-window.setPayoff=k=>{payoffKind=k;['Call','Put','Straddle'].forEach(x=>document.getElementById('p'+x).classList.toggle('on',x.toLowerCase()===k));drawPayoff()};
-window.drawPayoff=()=>{const s=+document.getElementById('pRange').value;document.getElementById('pPrice').textContent=s;
-const f=x=>payoffKind==='call'?Math.max(x-100,0)-5:payoffKind==='put'?Math.max(100-x,0)-5:Math.abs(x-100)-10;
-const cv=document.getElementById('pCv'),ctx=cv.getContext('2d'),W=cv.width=cv.offsetWidth*2,H=cv.height=560;
-const X=x=>70+(W-120)*(x-50)/100,Y=v=>40+(H-110)*(1-(v+15)/60);
+window.setPayoff=k=>{payoffKind=k;
+document.querySelectorAll('#pTabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+document.getElementById('pPremWrap').style.display=k==='stock'?'none':'block';drawPayoff()};
+window.drawPayoff=()=>{const K=100;
+const S=+document.getElementById('pRange').value;
+const prem=+document.getElementById('pPrem').value;
+document.getElementById('pPrice').textContent=S;
+document.getElementById('pPremVal').textContent=prem;
+const f=x=>payoffKind==='call'?Math.max(x-K,0)-prem
+:payoffKind==='put'?Math.max(K-x,0)-prem
+:payoffKind==='straddle'?Math.abs(x-K)-2*prem:x-K;
+const cv=document.getElementById('pCv'),ctx=cv.getContext('2d');
+const W=cv.width=cv.offsetWidth*2,H=cv.height=560;
+const L=90,R=40,T=40,B=70;
+const X=x=>L+(W-L-R)*(x-50)/100;
+const lo=Math.min(-55,f(50),f(150),f(K))-5,hi=Math.max(55,f(50),f(150),f(K))+5;
+const Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
 ctx.clearRect(0,0,W,H);ctx.font='24px sans-serif';ctx.fillStyle='#777';
-ctx.strokeStyle='#ccc';ctx.beginPath();ctx.moveTo(70,Y(0));ctx.lineTo(W-50,Y(0));ctx.stroke();
-ctx.fillText('0',30,Y(0)+8);ctx.fillText('50',X(50)-14,H-18);ctx.fillText('100',X(100)-20,H-18);ctx.fillText('150',X(150)-20,H-18);
-ctx.beginPath();for(let x=50;x<=150;x+=1){x===50?ctx.moveTo(X(x),Y(f(x))):ctx.lineTo(X(x),Y(f(x)))}
-ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.stroke();
-ctx.strokeStyle='#d43a2f';ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(X(s),40);ctx.lineTo(X(s),H-70);ctx.stroke();ctx.setLineDash([]);
-ctx.fillStyle='#d43a2f';ctx.beginPath();ctx.arc(X(s),Y(f(s)),8,0,7);ctx.fill();
-document.getElementById('pNote').textContent='到期价格 '+s+' 时每单位盈亏: '+f(s).toFixed(1)};
+[50,75,100,125,150].forEach(x=>{ctx.strokeStyle='#f0f0f0';ctx.beginPath();
+ctx.moveTo(X(x),T);ctx.lineTo(X(x),H-B);ctx.stroke();
+ctx.fillText(String(x),X(x)-16,H-24)});
+for(let v=Math.ceil(lo/25)*25;v<=hi;v+=25){ctx.strokeStyle='#f0f0f0';ctx.beginPath();
+ctx.moveTo(L,Y(v));ctx.lineTo(W-R,Y(v));ctx.stroke();
+ctx.fillText(String(v),L-58,Y(v)+8)}
+ctx.strokeStyle='#999';ctx.setLineDash([8,6]);ctx.beginPath();
+ctx.moveTo(L,Y(0));ctx.lineTo(W-R,Y(0));ctx.stroke();ctx.setLineDash([]);
+const bes=payoffKind==='call'?[K+prem]:payoffKind==='put'?[K-prem]
+:payoffKind==='straddle'?[K-2*prem,K+2*prem]:[K];
+ctx.strokeStyle='#2456a6';ctx.setLineDash([6,6]);
+bes.forEach(b=>{if(b>=50&&b<=150){ctx.beginPath();ctx.moveTo(X(b),T);ctx.lineTo(X(b),H-B);ctx.stroke()}});
+ctx.setLineDash([]);
+ctx.lineWidth=4;
+for(let x=50;x<150;x+=0.5){const a=f(x),b=f(x+0.5);
+ctx.strokeStyle=(a+b)/2>=0?'#0a8a4a':'#d43a2f';ctx.beginPath();
+ctx.moveTo(X(x),Y(a));ctx.lineTo(X(x+0.5),Y(b));ctx.stroke()}
+ctx.strokeStyle='#d43a2f';ctx.setLineDash([6,6]);ctx.lineWidth=2;ctx.beginPath();
+ctx.moveTo(X(S),T);ctx.lineTo(X(S),H-B);ctx.stroke();ctx.setLineDash([]);
+ctx.fillStyle='#d43a2f';ctx.beginPath();ctx.arc(X(S),Y(f(S)),9,0,7);ctx.fill();
+cv.onmousemove=e=>{const r=cv.getBoundingClientRect();
+let tip=cv.parentElement.querySelector('.tip');
+if(!tip){tip=document.createElement('div');tip.className='tip';cv.parentElement.appendChild(tip)}
+const x=Math.max(50,Math.min(150,50+((e.clientX-r.left)/r.width*W-L)/(W-L-R)*100));
+tip.textContent='到期股价 '+x.toFixed(0)+' · 每股盈亏 '+(f(x)>=0?'+':'')+f(x).toFixed(2);
+tip.style.display='block';tip.style.left=Math.min(r.width-190,e.clientX-r.left+12)+'px';
+tip.style.top=(e.clientY-r.top-12)+'px'};
+cv.onmouseleave=()=>{const t=cv.parentElement.querySelector('.tip');if(t)t.style.display='none'};
+const maxLoss=payoffKind==='call'?-prem:payoffKind==='put'?-prem
+:payoffKind==='straddle'?-2*prem:'股价跌到0时 -100';
+const maxGain=payoffKind==='call'?'无上限(股价涨多少赚多少)'
+:payoffKind==='put'?(K-prem)+' (股价跌到0时)'
+:payoffKind==='straddle'?'无上限(偏离行权价越多赚越多)':'无上限(股价涨多少赚多少)';
+const stat=(t,v,cls)=>'<div class="stat"><span class="small">'+t+'</span><b class="'+(cls||'')+'">'+v+'</b></div>';
+document.getElementById('pStats').innerHTML=
+stat('到期盈亏(每股)',(f(S)>=0?'+':'')+f(S).toFixed(2),f(S)>=0?'up':'down')
++stat('收支平衡价',bes.map(b=>b.toFixed(1)).join(' / '))
++stat('最大亏损',typeof maxLoss==='number'?maxLoss.toFixed(2):maxLoss,'down')
++stat('最大收益',maxGain,'up');
+document.getElementById('pFormula').textContent=
+payoffKind==='call'?'公式: max(到期股价-100, 0) - 权利金。最多亏掉权利金, 涨过收支平衡价开始赚钱。'
+:payoffKind==='put'?'公式: max(100-到期股价, 0) - 权利金。最多亏掉权利金, 跌破收支平衡价开始赚钱。'
+:payoffKind==='straddle'?'公式: |到期股价-100| - 2×权利金。同时买看涨和看跌, 赌大波动, 横盘最亏。'
+:'公式: 到期股价 - 100(买入价)。涨跌都全额承担, 没有权利金成本。'};
 drawPayoff();<\/script>`],
 data:['我们如何核实数据',`<p>行情来自公开接口: 虚拟币价格与列表、股票行情与列表、恐惧贪婪指数、新闻搜索。每个数字都标注来源范围, 读不到时显示暂时读不到, 不编造。</p>
 <p>后端对接口结果做短期缓存, 减少重复请求; 接口失败时优先返回最近一次缓存, 仍无数据则如实提示。事件后价格变化由日线价格计算, 只表示时间先后。</p>`],
@@ -986,6 +1204,8 @@ class Handler(BaseHTTPRequestHandler):
                     if code in quotes:
                         items.append(stock_item(kind, code, quotes[code]))
                 return self.send_json({"items": items})
+            if u.path == "/api/positions":
+                return self.send_json(positions_items())
             if u.path == "/api/watchlist":
                 return self.send_json(watchlist_items(
                     max(1, int(q.get("page", 1))), int(q.get("per", 12))))
@@ -1005,6 +1225,27 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     def do_POST(self):
+        if urllib.parse.urlparse(self.path).path == "/api/positions":
+            d = self._body()
+            try:
+                bp, qt = float(d.get("buy_price")), float(d.get("qty"))
+            except (TypeError, ValueError):
+                return self.send_json({"error": "买入价和数量必须是数字"}, 400)
+            if bp <= 0 or qt <= 0:
+                return self.send_json({"error": "买入价和数量必须大于0"}, 400)
+            init_db()
+            with _lock, db() as c:
+                if d.get("id"):
+                    c.execute("UPDATE positions SET buy_price=?,qty=? WHERE id=?",
+                              (bp, qt, d["id"]))
+                else:
+                    if not d.get("kind") or not d.get("code"):
+                        return self.send_json({"error": "先选择标的"}, 400)
+                    c.execute("INSERT INTO positions(kind,code,symbol,name,buy_price,qty)"
+                              " VALUES(?,?,?,?,?,?)",
+                              (d.get("kind"), d.get("code"), d.get("symbol"),
+                               d.get("name"), bp, qt))
+            return self.send_json({"ok": True})
         if urllib.parse.urlparse(self.path).path == "/api/watchlist/update":
             d = self._body()
             def num(v):
@@ -1025,6 +1266,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"error": "not found"}, 404)
 
     def do_DELETE(self):
+        if urllib.parse.urlparse(self.path).path == "/api/positions":
+            d = self._body()
+            init_db()
+            with _lock, db() as c:
+                c.execute("DELETE FROM positions WHERE id=?", (d.get("id"),))
+            return self.send_json({"ok": True})
         if urllib.parse.urlparse(self.path).path == "/api/watchlist":
             d = self._body()
             with _lock, db() as c:
