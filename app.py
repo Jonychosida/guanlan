@@ -16,7 +16,7 @@ from html import unescape
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE, "data.db")
-PORT = 5000
+PORT = int(os.environ.get("PORT", "5000"))
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 _lock = threading.Lock()
 
@@ -1000,4 +1000,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     init_db()
     print(f"系统已启动: http://127.0.0.1:{PORT}  (Ctrl+C 停止)")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
