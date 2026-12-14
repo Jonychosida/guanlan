@@ -1182,7 +1182,14 @@ class Handler(BaseHTTPRequestHandler):
                     for e in items:
                         e["change_after"] = event_price_change(day_pts, e.get("ts"))
                 else:
-                    items = news_events(q.get("q", "市场"))
+                    seen, items = set(), []
+                    for query in (q.get("q", "市场"), "股票 市场 大事件",
+                                  "虚拟货币 比特币 以太坊", "美联储 CPI 议息"):
+                        for e in news_events(query, limit=20):
+                            if e["title"] not in seen:
+                                seen.add(e["title"]); items.append(e)
+                    items.sort(key=lambda e: e["ts"] or 0, reverse=True)
+                    items = items[:40]
                 return self.send_json({"items": items})
             if u.path == "/api/rankings":
                 return self.send_json(rankings())
