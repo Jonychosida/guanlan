@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from html import unescape
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE, "data.db")
+DB_PATH = "/tmp/guanlan-data.db" if os.environ.get("VERCEL") else os.path.join(BASE, "data.db")
 PORT = int(os.environ.get("PORT", "5000"))
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 _lock = threading.Lock()
