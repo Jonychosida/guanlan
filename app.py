@@ -677,7 +677,8 @@ def calendar_events():
         if today <= dd <= today + timedelta(days=180):
             out.append({"title": "美联储 FOMC 议息会议 · 利率决议公布",
                         "source": "美联储日程", "date": d, "ts": None,
-                        "summary": "美联储公布利率决议, 可能影响股票与虚拟币价格。"})
+                        "summary": "美联储公布利率决议, 可能影响股票与虚拟币价格。",
+                        "link": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"})
     out.sort(key=lambda e: e["date"])
     return out[:20]
 
@@ -733,6 +734,8 @@ const $=s=>document.querySelector(s), main=$('#main');
 const fmt=(v,c)=>v==null?'—':(c==='CNY'?'¥':c==='HKD'?'HK$':'$')+Number(v).toLocaleString('en-US',{maximumFractionDigits:v<1?6:2});
 const pct=v=>v==null?'':`<span class="${v>=0?'up':'down'}">${v>=0?'+':''}${Number(v).toFixed(2)}%</span>`;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hostOf=u=>{try{return new URL(u).hostname}catch(e){return ''}};
+const srcLabel=e=>[e.source,hostOf(e.link)].filter(Boolean).join(' · ');
 async function api(u,opt){const r=await fetch(u,opt);return r.json()}
 const NAV=[['市场新闻','/'],['市场','/market'],['我的市场','/watchlist'],['日历','/calendar'],['数据','/data']];
 $('#nav').innerHTML=NAV.map(([t,u])=>`<a href="${u}" class="${location.pathname===u?'on':''}">${t}</a>`).join('')
@@ -769,7 +772,7 @@ const cal=await api('/api/calendar');
 $('#cal').innerHTML=cal.items.slice(0,6).map((e,i)=>eventRow(e,100+i)).join('')||'<p class="sub">暂时读不到日程报道。</p>';
 window._cal=cal.items}
 function eventRow(e,i){return `<div class="row"><div><a class="t" href="javascript:openEvent(${i})">${esc(e.title)}</a>
-<div class="small">${esc(e.date)} ${esc(e.source)}</div></div>
+<div class="small">${esc(e.date)} ${esc(srcLabel(e))}</div></div>
 <div>${e.change_1d!=null?`<span class="small">1天后</span> ${pct(e.change_1d)} `:''}${e.change_7d!=null?`<span class="small">7天后</span> ${pct(e.change_7d)}`:e.change_after!=null?`<span class="small">事件后</span> ${pct(e.change_after)}`:''}</div></div>`}
 window.openEvent=i=>{const e=i>=100?window._cal[i-100]:window._events[i];sessionStorage.setItem('event',JSON.stringify(e));location.href='/event'};
 
@@ -1029,10 +1032,10 @@ body:JSON.stringify({kind:asset.kind,code:asset.code,symbol:asset.symbol,name:as
 
 function eventPage(){const e=JSON.parse(sessionStorage.getItem('event')||'{}');
 main.innerHTML=`<p><a href="javascript:history.back()">← 返回</a></p><h1 style="font-size:28px;line-height:1.4">${esc(e.title||'事件详情')}</h1>
-<p class="small">${esc(e.date||'')} ${esc(e.source||'')}</p>
+<p class="small">${esc(e.date||'')} 来源: ${esc(srcLabel(e)||'未标注')}</p>
 ${e.change_after!=null?`<p>事件后价格变化 ${pct(e.change_after)}<span class="small">(只是时间先后, 不代表因果)</span></p>`:''}
 <p style="white-space:pre-line">${esc(e.summary||'暂无摘要。')}</p>
-${e.link?`<p><a class="btn ghost" href="${esc(e.link)}" target="_blank" rel="noopener">查看原文报道</a></p>`:''}
+${e.link?`<p><a class="btn ghost" href="${esc(e.link)}" target="_blank" rel="noopener">查看原文报道（${esc(hostOf(e.link))}）</a></p>`:''}
 <p class="sub">以上为新闻源提供的摘要, 完整报道见原文链接。</p>`}
 
 async function searchPage(){const q=new URLSearchParams(location.search).get('q')||'';
@@ -1238,6 +1241,7 @@ class Handler(BaseHTTPRequestHandler):
             body = PAGE.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
