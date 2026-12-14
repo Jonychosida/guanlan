@@ -819,7 +819,7 @@ const d=new Date(pts[i][0]);
 tip.textContent=(d.getMonth()+1)+'/'+d.getDate()+'  '+fmt(pts[i][1],cv.dataset.cur);
 tip.style.display='block';tip.style.left=Math.min(r.width-110,e.clientX-r.left+10)+'px';
 tip.style.top=(e.clientY-r.top-28)+'px'};
-cv.onmouseleave=()=>{const t=cv.parentElement.querySelector('.tip');if(t)t.style.display='none'}})}
+cv.onmouseleave=()=>{ctx.clearRect(0,0,W,H);ctx.drawImage(snap,0,0);const t=cv.parentElement.querySelector('.tip');if(t)t.style.display='none'}})}
 async function watchlistPage(){main.innerHTML=`<h1>我的市场</h1>
 <div class="tabs">${[['list','自选列表'],['alert','价格提醒'],['pos','持仓模拟']].map(([k,t])=>
 `<button class="${watchTab===k?'on':''}" onclick="watchTab='${k}';watchlistPage()">${t}</button>`).join('')}</div>
@@ -951,14 +951,21 @@ const f=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()+' '+Stri
 ctx.fillText(f(pts[0][0]),30,H-18);const last=f(pts[pts.length-1][0]);
 ctx.fillText(last,W-30-ctx.measureText(last).width,H-18);
 ctx.fillText(max.toLocaleString(),30,34);ctx.fillText(min.toLocaleString(),30,H-66);
-cv._pts=pts;cv._X=X;cv.onmousemove=e=>{const r=cv.getBoundingClientRect();
+cv._pts=pts;cv._X=X;const snap=document.createElement('canvas');
+snap.width=W;snap.height=H;snap.getContext('2d').drawImage(cv,0,0);
+const showTip=e=>{const r=cv.getBoundingClientRect();
+const cx=(e.touches?e.touches[0].clientX:e.clientX),cy=(e.touches?e.touches[0].clientY:e.clientY);
 let tip=cv.parentElement.querySelector('.tip');if(!tip){cv.parentElement.style.position='relative';
 tip=document.createElement('div');tip.className='tip';cv.parentElement.appendChild(tip)}
-const i=Math.max(0,Math.min(pts.length-1,Math.round((e.clientX-r.left)/r.width*(pts.length-1))));
+const i=Math.max(0,Math.min(pts.length-1,Math.round((cx-r.left)/r.width*(pts.length-1))));
 const p=pts[i],d=new Date(p[0]);
+ctx.clearRect(0,0,W,H);ctx.drawImage(snap,0,0);
+ctx.strokeStyle='#999';ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(X(i),20);ctx.lineTo(X(i),H-60);ctx.stroke();ctx.setLineDash([]);
+ctx.fillStyle='#111';ctx.beginPath();ctx.arc(X(i),Y(p[1]),9,0,7);ctx.fill();
 tip.textContent=(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+'  '+Number(p[1]).toLocaleString('en-US',{maximumFractionDigits:p[1]<1?6:2});
-tip.style.display='block';tip.style.left=Math.min(r.width-150,e.clientX-r.left+12)+'px';
-tip.style.top=(e.clientY-r.top-10)+'px'};
+tip.style.display='block';tip.style.left=Math.min(r.width-150,cx-r.left+12)+'px';
+tip.style.top=(cy-r.top-10)+'px'};
+cv.onmousemove=showTip;cv.ontouchstart=showTip;cv.ontouchmove=e=>{e.preventDefault();showTip(e)};
 cv.onmouseleave=()=>{const t=cv.parentElement.querySelector('.tip');if(t)t.style.display='none'}}
 
 let dataTab='rank';
