@@ -440,7 +440,7 @@ def news_events(query, limit=12):
         except Exception:
             date_str, ts = "", None
         events.append({"title": title, "source": source, "date": date_str,
-                       "ts": ts, "summary": desc[:300]})
+                       "ts": ts, "summary": desc[:800], "link": item.findtext("link") or ""})
         if len(events) >= limit * 3:
             break
     events.sort(key=lambda e: e["ts"] or 0, reverse=True)
@@ -1025,7 +1025,9 @@ function eventPage(){const e=JSON.parse(sessionStorage.getItem('event')||'{}');
 main.innerHTML=`<p><a href="javascript:history.back()">← 返回</a></p><h1 style="font-size:28px;line-height:1.4">${esc(e.title||'事件详情')}</h1>
 <p class="small">${esc(e.date||'')} ${esc(e.source||'')}</p>
 ${e.change_after!=null?`<p>事件后价格变化 ${pct(e.change_after)}<span class="small">(只是时间先后, 不代表因果)</span></p>`:''}
-<p>${esc(e.summary||'暂无摘要。')}</p>`}
+<p style="white-space:pre-line">${esc(e.summary||'暂无摘要。')}</p>
+${e.link?`<p><a class="btn ghost" href="${esc(e.link)}" target="_blank" rel="noopener">查看原文报道</a></p>`:''}
+<p class="sub">以上为新闻源提供的摘要, 完整报道见原文链接。</p>`}
 
 async function searchPage(){const q=new URLSearchParams(location.search).get('q')||'';
 main.innerHTML=`<h1>搜索</h1><p class="sub">${esc(q)}</p><div id="res">加载中</div>`;
@@ -1184,12 +1186,12 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     seen, items = set(), []
                     for query in (q.get("q", "市场"), "股票 市场 大事件",
-                                  "虚拟货币 比特币 以太坊", "美联储 CPI 议息"):
+                                  "虚拟货币 比特币 以太坊", "美联储 CPI 议息", "A股 港股 美股 财报", "黄金 原油 汇率 市场"):
                         for e in news_events(query, limit=20):
                             if e["title"] not in seen:
                                 seen.add(e["title"]); items.append(e)
                     items.sort(key=lambda e: e["ts"] or 0, reverse=True)
-                    items = items[:40]
+                    items = items[:60]
                 return self.send_json({"items": items})
             if u.path == "/api/rankings":
                 return self.send_json(rankings())
