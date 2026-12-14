@@ -446,7 +446,7 @@ def news_events(query, limit=12):
         except Exception:
             date_str, ts = "", None
         events.append({"title": title, "source": source, "date": date_str,
-                       "ts": ts, "summary": desc[:800], "link": item.findtext("link") or ""})
+                       "ts": ts, "summary": desc[:800], "link": urllib.parse.parse_qs(urllib.parse.urlparse(item.findtext("link") or "").query).get("url", [item.findtext("link") or ""])[0]})
         if len(events) >= limit * 3:
             break
     events.sort(key=lambda e: e["ts"] or 0, reverse=True)
