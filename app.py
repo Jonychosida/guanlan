@@ -670,6 +670,34 @@ def calendar_events():
             if d and today <= d <= today + timedelta(days=180):
                 e = dict(e, date=d.isoformat())
                 out.append(e)
+    # 官方已公布宏观日程(BLS/BEA/美联储), 日期为公布日
+    sched = [
+        ("2026-12-15", "美国11月PPI将于12月15日公布", "美国劳工统计局 bls.gov",
+         "https://www.bls.gov/schedule/news_release/ppi.htm", "生产者价格指数, 衡量生产端通胀, 美东时间上午8:30公布。"),
+        ("2026-12-23", "美国11月PCE物价指数与三季度GDP公布", "美国经济分析局 bea.gov",
+         "https://www.bea.gov/news/schedule", "PCE是美联储偏好的通胀指标, 与GDP第三次估值同日公布。"),
+        ("2026-12-30", "美联储12月议息会议纪要公布", "美联储 federalreserve.gov",
+         "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", "会议纪要在决议后三周公布。"),
+        ("2027-01-08", "美国12月非农就业报告公布", "美国劳工统计局 bls.gov",
+         "https://www.bls.gov/schedule/news_release/empsit.htm", "就业形势报告, 含新增就业与失业率。"),
+        ("2027-01-13", "美国12月CPI公布", "美国劳工统计局 bls.gov",
+         "https://www.bls.gov/schedule/news_release/cpi.htm", "消费者价格指数, 衡量通胀。"),
+        ("2027-01-14", "美国12月PPI公布", "美国劳工统计局 bls.gov",
+         "https://www.bls.gov/schedule/news_release/ppi.htm", "生产者价格指数。"),
+        ("2027-01-28", "美国12月PCE物价指数与四季度GDP公布", "美国经济分析局 bea.gov",
+         "https://www.bea.gov/news/schedule", "PCE通胀与GDP初值同日公布。"),
+        ("2027-02-05", "美国1月非农就业报告公布", "美国劳工统计局 bls.gov",
+         "https://www.bls.gov/schedule/news_release/empsit.htm", "就业形势报告。"),
+        ("2027-02-11", "美国1月CPI公布", "美国劳工统计局 bls.gov",
+         "https://www.bls.gov/schedule/news_release/cpi.htm", "消费者价格指数。"),
+        ("2027-02-12", "美国1月PPI公布", "美国劳工统计局 bls.gov",
+         "https://www.bls.gov/schedule/news_release/ppi.htm", "生产者价格指数。"),
+    ]
+    for d, title, source, link, summary in sched:
+        dd = date.fromisoformat(d)
+        if today - timedelta(days=31) <= dd <= today + timedelta(days=180):
+            out.append({"title": title, "source": source, "date": d,
+                        "ts": None, "summary": summary, "link": link})
     # 美联储已公布的 FOMC 会议日程(决策公布日), 来源 federalreserve.gov
     for d in ("2027-01-27","2027-03-17","2027-04-28","2027-06-09",
               "2027-07-28","2027-09-15","2027-10-27","2027-11-17"):
