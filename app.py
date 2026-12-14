@@ -416,8 +416,8 @@ def series(kind, code, symbol, interval):
 
 # ---------------- 大事件: 新闻 RSS 搜索, 站内详情 ----------------
 def news_events(query, limit=12):
-    url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(query)
-           + "&hl=zh-CN&gl=CN&ceid=CN:zh-Hans")
+    url = ("https://www.bing.com/news/search?q=" + urllib.parse.quote(query)
+           + "&format=rss")
     text = fetch(url, ttl=900, raw=True)
     events = []
     if not text:
@@ -429,7 +429,13 @@ def news_events(query, limit=12):
     for item in root.iter("item"):
         title = unescape(item.findtext("title") or "")
         source_el = item.find("source")
-        source = source_el.text if source_el is not None else ""
+        if source_el is None:
+            source_el = item.find("{https://www.bing.com/news/search?q=&format=rss}Source")
+        source = source_el.text if source_el is not None and source_el.text else ""
+        if not source:
+            for el in item:
+                if el.tag.endswith("}Source") and el.text:
+                    source = el.text; break
         if source and title.endswith(" - " + source):
             title = title[: -len(source) - 3]
         desc = re.sub(r"<[^>]+>", "", unescape(item.findtext("description") or "")).strip()
