@@ -963,8 +963,8 @@ ctx.clearRect(0,0,W,H);ctx.drawImage(snap,0,0);
 ctx.strokeStyle='#999';ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(X(i),20);ctx.lineTo(X(i),H-60);ctx.stroke();ctx.setLineDash([]);
 ctx.fillStyle='#111';ctx.beginPath();ctx.arc(X(i),Y(p[1]),9,0,7);ctx.fill();
 tip.textContent=(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+'  '+Number(p[1]).toLocaleString('en-US',{maximumFractionDigits:p[1]<1?6:2});
-tip.style.display='block';tip.style.left=Math.min(r.width-150,cx-r.left+12)+'px';
-tip.style.top=(cy-r.top-10)+'px'};
+tip.style.display='block';tip.style.left=(cv.offsetLeft+Math.min(r.width-150,cx-r.left+12))+'px';
+tip.style.top=(cv.offsetTop+cy-r.top-40)+'px'};
 cv.onmousemove=showTip;cv.ontouchstart=showTip;cv.ontouchmove=e=>{e.preventDefault();showTip(e)};
 cv.onmouseleave=()=>{const t=cv.parentElement.querySelector('.tip');if(t)t.style.display='none'}}
 
