@@ -968,7 +968,7 @@ const total=start+days,trail=(7-total%7)%7;
 for(let k=1;k<=trail;k++)cells.push(`<td style="color:#bbb">${k}</td>`);
 $('#cal').innerHTML=`<div class="pager"><button onclick="calMove(-1)">‹ 上月</button><button onclick="calToday()">今天</button><button onclick="calMove(1)">下月 ›</button><b style="margin-left:8px">${y} 年 ${m+1} 月</b></div>
 <table class="cal"><tr>${['周一','周二','周三','周四','周五','周六','周日'].map((w,i)=>`<th style="${i>4?'color:#999':''}">${w}</th>`).join('')}</tr>
-${cells.reduce((a,c,i)=>(i%7===0?a+'<tr>':'')+c+(i%7===6?'</tr>':''),'')}</table>
+${cells.reduce((a,c,i)=>a+(i%7===0?'<tr>':'')+c+(i%7===6?'</tr>':''),'')}</table>
 <p class="small"><span style="color:#2563eb">●</span> 宏观数据&nbsp;&nbsp;<span style="color:#7c3aed">●</span> 央行议息</p>
 <div id="calDay"></div>`;
 const sel=window._calSel||((today.getFullYear()===y&&today.getMonth()===m)?today.getDate():1);
