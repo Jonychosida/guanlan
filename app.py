@@ -44,7 +44,6 @@ def init_db():
                 ("crypto", "solana", "SOL", "Solana"),
                 ("a", "sh600519", "600519", "贵州茅台"),
                 ("a", "sz000001", "000001", "平安银行"),
-                ("a", "sh000001", "000001", "上证指数"),
                 ("hk", "hk00700", "00700", "腾讯控股"),
                 ("us", "usAAPL", "AAPL", "苹果"),
                 ("us", "usTSLA", "TSLA", "特斯拉"),
@@ -424,9 +423,10 @@ def news_events(query, limit=12):
             date_str, ts = "", None
         events.append({"title": title, "source": source, "date": date_str,
                        "ts": ts, "summary": desc[:300]})
-        if len(events) >= limit:
+        if len(events) >= limit * 3:
             break
-    return events
+    events.sort(key=lambda e: e["ts"] or 0, reverse=True)
+    return events[:limit]
 
 def event_price_change(pts, ts, days=1):
     """事件后N天价格变化百分比(事实数据, 不代表因果)。"""
@@ -578,8 +578,29 @@ def recommendations():
     return out
 
 def calendar_events():
-    """宏观日程相关报道(CPI/议息/财报等), 以新闻搜索结果为准。"""
-    return news_events("CPI 美联储 议息 财报 日程", limit=15)
+    """宏观日程: 从报道标题提取未来日期, 只留将要发生的, 按日期排序。"""
+    from datetime import date, timedelta
+    today = date.today()
+    out, seen = [], set()
+    for q in ("CPI 美联储 议息 日程", "财报 发布 日程 本周", "经济数据 发布 日程"):
+        for e in news_events(q, limit=15):
+            if e["title"] in seen:
+                continue
+            seen.add(e["title"])
+            m = re.search(r"(\d{1,2})月(\d{1,2})日", e["title"])
+            d = None
+            if m:
+                try:
+                    d = date(today.year, int(m.group(1)), int(m.group(2)))
+                    if d < today - timedelta(days=180):
+                        d = date(today.year + 1, d.month, d.day)
+                except ValueError:
+                    d = None
+            if d and today <= d <= today + timedelta(days=90):
+                e = dict(e, date=d.isoformat())
+                out.append(e)
+    out.sort(key=lambda e: e["date"])
+    return out[:20]
 
 # ---------------- 前端页面(多页面, 简洁黑白灰, 涨跌红绿) ----------------
 PAGE = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -601,7 +622,7 @@ p{line-height:1.75;color:#333}.sub{color:#666}.up{color:#0a8a4a}.down{color:#d43
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid #eee}
 .row .t{font-weight:600}.row .p{text-align:right}.small{font-size:13px;color:#777}
 .tabs{display:flex;gap:6px;margin:16px 0;flex-wrap:wrap}.tabs button{padding:7px 16px;border:1px solid #ccc;background:#fff;border-radius:999px;cursor:pointer;font-size:14px}
-.tabs button.on{background:#111;color:#fff;border-color:#111}
+.tabs button.on{background:#111;color:#fff;border-color:#111}.tabs button.btn{background:#111;color:#fff}
 .pager{display:flex;gap:10px;align-items:center;margin:18px 0}.pager button{padding:7px 16px;border:1px solid #ccc;background:#fff;border-radius:6px;cursor:pointer}
 .pager button:disabled{opacity:.35;cursor:default}
 .btn{padding:8px 18px;border:1px solid #111;background:#111;color:#fff;border-radius:6px;cursor:pointer}
@@ -728,7 +749,7 @@ evs.slice(0,2).map(i=>`<div class="small" style="margin-top:5px;line-height:1.4;
 if((start+d)%7===0&&d<days)cells+='</tr><tr>'}
 $('#cal').innerHTML=`<div class="pager"><button onclick="calMove(-1)">← 上月</button><b style="font-size:20px">${y} 年 ${m+1} 月</b><button onclick="calMove(1)">下月 →</button></div>
 <table style="width:100%;border-collapse:collapse"><tr>${['一','二','三','四','五','六','日'].map(w=>`<th style="padding:8px;border:1px solid #eee;color:#666">周${w}</th>`).join('')}</tr><tr>${cells}</tr></table>
-<div id="calDay"><h2>将要发生 / 近期事项</h2>${(window._cal||[]).map((e,i)=>eventRow(e,100+i)).join('')||'<p class="sub">暂时读不到。</p>'}</div>`}
+<div id="calDay"><h2>将要发生 / 近期事项</h2>${(window._cal||[]).map((e,i)=>eventRow(e,100+i)).join('')||'<p class="sub">未来90天暂无可确认日期的日程报道。</p>'}</div>`}
 window.calMove=n=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+n,1);renderCal()};
 window.calDay=d=>{const y=calMonth.getFullYear(),m=calMonth.getMonth();
 const list=(window._cal||[]).map((e,i)=>[e,i]).filter(([e])=>{const t=new Date((e.date||'')+'T00:00:00');return t.getFullYear()===y&&t.getMonth()===m&&t.getDate()===d});
@@ -849,9 +870,16 @@ payoff:['回报可视化工具',`<p>拖动滑块改变到期价格, 观察不同
 window.setPayoff=k=>{payoffKind=k;['Call','Put','Straddle'].forEach(x=>document.getElementById('p'+x).classList.toggle('on',x.toLowerCase()===k));drawPayoff()};
 window.drawPayoff=()=>{const s=+document.getElementById('pRange').value;document.getElementById('pPrice').textContent=s;
 const f=x=>payoffKind==='call'?Math.max(x-100,0)-5:payoffKind==='put'?Math.max(100-x,0)-5:Math.abs(x-100)-10;
-const pts=[];for(let x=50;x<=150;x+=2)pts.push([x*1000,f(x)]);
-drawLine(document.getElementById('pCv'),pts,f(s)>=0?'#0a8a4a':'#d43a2f');
-document.getElementById('pNote').textContent='当前价格下每单位盈亏: '+f(s).toFixed(1)};
+const cv=document.getElementById('pCv'),ctx=cv.getContext('2d'),W=cv.width=cv.offsetWidth*2,H=cv.height=560;
+const X=x=>70+(W-120)*(x-50)/100,Y=v=>40+(H-110)*(1-(v+15)/60);
+ctx.clearRect(0,0,W,H);ctx.font='24px sans-serif';ctx.fillStyle='#777';
+ctx.strokeStyle='#ccc';ctx.beginPath();ctx.moveTo(70,Y(0));ctx.lineTo(W-50,Y(0));ctx.stroke();
+ctx.fillText('0',30,Y(0)+8);ctx.fillText('50',X(50)-14,H-18);ctx.fillText('100',X(100)-20,H-18);ctx.fillText('150',X(150)-20,H-18);
+ctx.beginPath();for(let x=50;x<=150;x+=1){x===50?ctx.moveTo(X(x),Y(f(x))):ctx.lineTo(X(x),Y(f(x)))}
+ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.stroke();
+ctx.strokeStyle='#d43a2f';ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(X(s),40);ctx.lineTo(X(s),H-70);ctx.stroke();ctx.setLineDash([]);
+ctx.fillStyle='#d43a2f';ctx.beginPath();ctx.arc(X(s),Y(f(s)),8,0,7);ctx.fill();
+document.getElementById('pNote').textContent='到期价格 '+s+' 时每单位盈亏: '+f(s).toFixed(1)};
 drawPayoff();<\/script>`],
 data:['我们如何核实数据',`<p>行情来自公开接口: 虚拟币价格与列表、股票行情与列表、恐惧贪婪指数、新闻搜索。每个数字都标注来源范围, 读不到时显示暂时读不到, 不编造。</p>
 <p>后端对接口结果做短期缓存, 减少重复请求; 接口失败时优先返回最近一次缓存, 仍无数据则如实提示。事件后价格变化由日线价格计算, 只表示时间先后。</p>`],
