@@ -10,8 +10,11 @@ class _Headers(dict):
 
 def app(environ, start_response):
     h = object.__new__(guanlan.Handler)
-    path = environ.get("PATH_INFO", "/")
+    import urllib.parse
     qs = environ.get("QUERY_STRING", "")
+    params = urllib.parse.parse_qs(qs)
+    path = params.pop("__path", [environ.get("PATH_INFO", "/")])[0]
+    qs = urllib.parse.urlencode({k: v[0] for k, v in params.items()})
     h.path = path + ("?" + qs if qs else "")
     length = int(environ.get("CONTENT_LENGTH") or 0)
     body = environ["wsgi.input"].read(length) if length else b""
