@@ -736,7 +736,11 @@ api('/api/ticker').then(d=>{if(d.items&&d.items.length){const s=d.items.map(i=>`
 $('#ticker').innerHTML=`<span>${s}&nbsp;&nbsp;·&nbsp;&nbsp;${s}</span>`}});
 function rowHtml(i,extra=''){return `<div class="row"><div><a class="t" href="/asset?kind=${i.kind}&code=${encodeURIComponent(i.code)}&symbol=${encodeURIComponent(i.symbol)}">${esc(i.title)}</a>
 <div class="small">${{crypto:'虚拟币',a:'A股',hk:'港股',us:'美股'}[i.kind]||''}${i.rank?' · 市值排名 '+i.rank:''}</div></div>
-<div class="p"><b>${fmt(i.price,i.currency)}</b><div>${pct(i.change_pct)}</div></div>${extra}</div>`}
+<div class="p"><b>${fmt(i.price,i.currency)}</b><div>${pct(i.change_pct)}</div></div>
+<button class="btn ghost" onclick="addWatchRow(this,'${i.kind}','${i.code}','${esc(i.symbol)}','${esc(i.name)}')">加入自选</button>${extra}</div>`}
+window.addWatchRow=async(btn,kind,code,symbol,name)=>{btn.disabled=true;btn.textContent='添加中';
+await api('/api/watchlist',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({kind,code,symbol,name})});btn.textContent='已加入'};
 function pagerHtml(page,pages,hasNext,fn){return `<div class="pager"><button ${page<=1?'disabled':''} onclick="${fn}(${page-1})">上一页</button>
 <span>第 ${page}${pages?' / '+pages:''} 页</span><button ${!hasNext?'disabled':''} onclick="${fn}(${page+1})">下一页</button></div>`}
 let watchPage=1;
