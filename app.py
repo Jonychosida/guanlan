@@ -733,6 +733,7 @@ p{line-height:1.75;color:#333}.sub{color:#666}.up{color:#0a8a4a}.down{color:#d43
 .tabs button.on{background:#111;color:#fff;border-color:#111}.tabs button.btn{background:#111;color:#fff}
 .pager{display:flex;gap:10px;align-items:center;margin:18px 0}.pager button{padding:7px 16px;border:1px solid #ccc;background:#fff;border-radius:6px;cursor:pointer}
 .pager button:disabled{opacity:.35;cursor:default}
+table.cal{width:100%;border-collapse:collapse;table-layout:fixed}table.cal td,table.cal th{border:1px solid #eee;padding:6px;vertical-align:top;height:74px}table.cal th{height:auto;background:#fafafa;font-size:13px}
 .btn{padding:8px 18px;border:1px solid #111;background:#111;color:#fff;border-radius:6px;cursor:pointer}
 .btn.ghost{background:#fff;color:#111}
 .price{font-size:42px;font-weight:700;margin:10px 0}
@@ -947,23 +948,44 @@ let calMonth=null;
 async function calendarPage(){if(!calMonth){const n=new Date();calMonth=new Date(n.getFullYear(),n.getMonth(),1)}
 main.innerHTML=`<h1>日历</h1><p class="sub">宏观数据、议息与财报等日程，标注在对应日期上。点日期看当天事项。</p><div id="cal">加载中</div>`;
 const cal=await api('/api/calendar');window._cal=cal.items;renderCal()}
+function calShort(t){const m=t.match(/(PPI|PCE|CPI|GDP|非农|议息|纪要)/);return m?m[1]:t.slice(0,6)}
+function calKind(t){return /议息|纪要|FOMC/.test(t)?['央行议息','#7c3aed']:['宏观数据','#2563eb']}
 function renderCal(){const y=calMonth.getFullYear(),m=calMonth.getMonth();
 const first=new Date(y,m,1),start=(first.getDay()+6)%7,days=new Date(y,m+1,0).getDate();
-const today=new Date(),byDay={};
+const prevDays=new Date(y,m,0).getDate(),today=new Date(),byDay={};
 (window._cal||[]).forEach((e,i)=>{if(e.date){const d=new Date(e.date+'T00:00:00');if(d.getFullYear()===y&&d.getMonth()===m){(byDay[d.getDate()]=byDay[d.getDate()]||[]).push(i)}}});
-let cells='';for(let i=0;i<start;i++)cells+='<td></td>';
-for(let d=1;d<=days;d++){const evs=byDay[d]||[];const isToday=today.getFullYear()===y&&today.getMonth()===m&&today.getDate()===d;
-cells+=`<td onclick="calDay(${d})" style="vertical-align:top;border:1px solid #eee;padding:8px;height:92px;width:14.28%;cursor:pointer;${isToday?'background:#111;color:#fff':''}"><b>${d}</b>${isToday?' <span class="small" style="color:#fff">今天</span>':''}`+
-evs.slice(0,2).map(i=>`<div class="small" style="margin-top:5px;line-height:1.4;${isToday?'color:#fff':''}">• ${esc(window._cal[i].title.slice(0,26))}</div>`).join('')+
-(evs.length>2?`<div class="small">+${evs.length-2} 件</div>`:'')+'</td>';
-if((start+d)%7===0&&d<days)cells+='</tr><tr>'}
-$('#cal').innerHTML=`<div class="pager"><button onclick="calMove(-1)">← 上月</button><b style="font-size:20px">${y} 年 ${m+1} 月</b><button onclick="calMove(1)">下月 →</button></div>
-<table style="width:100%;border-collapse:collapse"><tr>${['一','二','三','四','五','六','日'].map(w=>`<th style="padding:8px;border:1px solid #eee;color:#666">周${w}</th>`).join('')}</tr><tr>${cells}</tr></table>
-<div id="calDay"><h2>将要发生 / 近期事项</h2>${(window._cal||[]).map((e,i)=>eventRow(e,100+i)).join('')||'<p class="sub">未来180天暂无可确认日期的日程报道。</p>'}</div>`}
-window.calMove=n=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+n,1);renderCal()};
-window.calDay=d=>{const y=calMonth.getFullYear(),m=calMonth.getMonth();
+let cells='';
+for(let k=0;k<start;k++)cells+=`<td style="color:#bbb">${prevDays-start+1+k}</td>`;
+for(let d=1;d<=days;d++){const evs=byDay[d]||[];
+const isToday=today.getFullYear()===y&&today.getMonth()===m&&today.getDate()===d;
+cells+=`<td onclick="calDay(${d})" style="cursor:pointer;${window._calSel===d?'outline:2px solid #111;outline-offset:-2px':''}">`+
+(isToday?`<span style="display:inline-block;background:#111;color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700">${d}</span>`
+:`<b>${d}</b>`)+
+evs.slice(0,2).map(i=>{const e=window._cal[i],c=calKind(e.title)[1];
+return `<div style="margin-top:4px;background:#eef2ff;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;font-size:11px;line-height:1.35;overflow:hidden">${esc(calShort(e.title))}…</div>`}).join('')+
+(evs.length>2?`<div class="small">+${evs.length-2}</div>`:'')+'</td>'}
+const total=start+days,trail=(7-total%7)%7;
+for(let k=1;k<=trail;k++)cells+=`<td style="color:#bbb">${k}</td>`;
+$('#cal').innerHTML=`<div class="pager"><button onclick="calMove(-1)">‹ 上月</button><button onclick="calToday()">今天</button><button onclick="calMove(1)">下月 ›</button><b style="margin-left:8px">${y} 年 ${m+1} 月</b></div>
+<table class="cal"><tr>${['周一','周二','周三','周四','周五','周六','周日'].map((w,i)=>`<th style="${i>4?'color:#999':''}">${w}</th>`).join('')}</tr>
+${cells.match(/<td[\s\S]*?<\/td>/g).reduce((a,c,i)=>(i%7===0?a+'<tr>':'')+c+(i%7===6?'</tr>':''),'')}</table>
+<p class="small"><span style="color:#2563eb">●</span> 宏观数据&nbsp;&nbsp;<span style="color:#7c3aed">●</span> 央行议息</p>
+<div id="calDay"></div>`;
+const sel=window._calSel||((today.getFullYear()===y&&today.getMonth()===m)?today.getDate():1);
+calDay(sel,true)}
+window.calMove=n=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+n,1);window._calSel=null;renderCal()};
+window.calToday=()=>{const n=new Date();calMonth=new Date(n.getFullYear(),n.getMonth(),1);window._calSel=n.getDate();renderCal()};
+window.calDay=(d,keep)=>{window._calSel=d;const y=calMonth.getFullYear(),m=calMonth.getMonth();
+if(!keep)renderCal();
 const list=(window._cal||[]).map((e,i)=>[e,i]).filter(([e])=>{const t=new Date((e.date||'')+'T00:00:00');return t.getFullYear()===y&&t.getMonth()===m&&t.getDate()===d});
-$('#calDay').innerHTML=`<h2>${m+1} 月 ${d} 日</h2>`+(list.length?list.map(([e,i])=>eventRow(e,100+i)).join(''):'<p class="sub">这天暂无标注事项。</p>')};
+const wd=['日','一','二','三','四','五','六'][new Date(y,m,d).getDay()];
+const today=new Date(),isToday=today.getFullYear()===y&&today.getMonth()===m&&today.getDate()===d;
+$('#calDay').innerHTML=`<h2>${m+1}月${d}日星期${wd}${isToday?'（今天）':''}</h2>`+
+(list.length?list.map(([e,i])=>{const[k,c]=calKind(e.title);
+return `<div style="border-top:1px solid #eee;padding:12px 0"><p class="small"><span style="color:${c}">● ${k}</span> ${esc(srcLabel(e))}</p>
+<p style="font-size:19px;font-weight:700;margin:4px 0"><a href="javascript:openEvent(${100+i})">${esc(e.title)}</a></p>
+<p>${esc(e.summary||'')}</p></div>`}).join('')
+:'<p class="sub">这天暂无标注事项。</p>')};
 
 function drawLine(cv,pts,color){const ctx=cv.getContext('2d'),W=cv.width=cv.offsetWidth*2,H=cv.height=560;
 if(!pts.length){ctx.font='28px sans-serif';ctx.fillStyle='#888';ctx.fillText('暂时读不到走势数据',20,60);return}
