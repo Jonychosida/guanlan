@@ -954,21 +954,21 @@ function renderCal(){const y=calMonth.getFullYear(),m=calMonth.getMonth();
 const first=new Date(y,m,1),start=(first.getDay()+6)%7,days=new Date(y,m+1,0).getDate();
 const prevDays=new Date(y,m,0).getDate(),today=new Date(),byDay={};
 (window._cal||[]).forEach((e,i)=>{if(e.date){const d=new Date(e.date+'T00:00:00');if(d.getFullYear()===y&&d.getMonth()===m){(byDay[d.getDate()]=byDay[d.getDate()]||[]).push(i)}}});
-let cells='';
-for(let k=0;k<start;k++)cells+=`<td style="color:#bbb">${prevDays-start+1+k}</td>`;
+let cells=[];
+for(let k=0;k<start;k++)cells.push(`<td style="color:#bbb">${prevDays-start+1+k}</td>`);
 for(let d=1;d<=days;d++){const evs=byDay[d]||[];
 const isToday=today.getFullYear()===y&&today.getMonth()===m&&today.getDate()===d;
-cells+=`<td onclick="calDay(${d})" style="cursor:pointer;${window._calSel===d?'outline:2px solid #111;outline-offset:-2px':''}">`+
+cells.push(`<td onclick="calDay(${d})" style="cursor:pointer;${window._calSel===d?'outline:2px solid #111;outline-offset:-2px':''}">`+
 (isToday?`<span style="display:inline-block;background:#111;color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700">${d}</span>`
 :`<b>${d}</b>`)+
 evs.slice(0,2).map(i=>{const e=window._cal[i],c=calKind(e.title)[1];
 return `<div style="margin-top:4px;background:#eef2ff;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;font-size:11px;line-height:1.35;overflow:hidden">${esc(calShort(e.title))}…</div>`}).join('')+
-(evs.length>2?`<div class="small">+${evs.length-2}</div>`:'')+'</td>'}
+(evs.length>2?`<div class="small">+${evs.length-2}</div>`:'')+'</td>')}
 const total=start+days,trail=(7-total%7)%7;
-for(let k=1;k<=trail;k++)cells+=`<td style="color:#bbb">${k}</td>`;
+for(let k=1;k<=trail;k++)cells.push(`<td style="color:#bbb">${k}</td>`);
 $('#cal').innerHTML=`<div class="pager"><button onclick="calMove(-1)">‹ 上月</button><button onclick="calToday()">今天</button><button onclick="calMove(1)">下月 ›</button><b style="margin-left:8px">${y} 年 ${m+1} 月</b></div>
 <table class="cal"><tr>${['周一','周二','周三','周四','周五','周六','周日'].map((w,i)=>`<th style="${i>4?'color:#999':''}">${w}</th>`).join('')}</tr>
-${cells.match(/<td[\s\S]*?<\/td>/g).reduce((a,c,i)=>(i%7===0?a+'<tr>':'')+c+(i%7===6?'</tr>':''),'')}</table>
+${cells.reduce((a,c,i)=>(i%7===0?a+'<tr>':'')+c+(i%7===6?'</tr>':''),'')}</table>
 <p class="small"><span style="color:#2563eb">●</span> 宏观数据&nbsp;&nbsp;<span style="color:#7c3aed">●</span> 央行议息</p>
 <div id="calDay"></div>`;
 const sel=window._calSel||((today.getFullYear()===y&&today.getMonth()===m)?today.getDate():1);
