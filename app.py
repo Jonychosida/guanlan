@@ -106,20 +106,23 @@ def display_name(symbol, name):
 
 # ---------------- 虚拟币: CoinGecko 分页(不限前100) ----------------
 def crypto_list(page, per=20):
-    url = ("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd"
-           f"&order=market_cap_desc&per_page={per}&page={page}&price_change_percentage=24h")
-    data = fetch(url, ttl=120)
-    if not isinstance(data, list):
+    data = fetch("https://api.coinpaprika.com/v1/tickers?quotes=USD", ttl=300)
+    if not isinstance(data, list) or not data:
         return {"items": [], "page": page, "has_next": False,
                 "note": "行情接口暂时读不到, 请稍后刷新"}
-    items = [{
-        "kind": "crypto", "code": d["id"], "symbol": d["symbol"].upper(),
-        "name": d["name"], "title": display_name(d["symbol"].upper(), d["name"]),
-        "price": d.get("current_price"), "change_pct": d.get("price_change_percentage_24h"),
-        "rank": d.get("market_cap_rank"), "currency": "USD",
-    } for d in data]
-    return {"items": items, "page": page, "has_next": len(items) == per,
-            "note": "按市值排序, 可翻页查看全部可搜虚拟币"}
+    total = len(data)
+    chunk = data[(page - 1) * per: page * per]
+    items = []
+    for d in chunk:
+        q = (d.get("quotes") or {}).get("USD") or {}
+        code = d["id"].split("-", 1)[1] if "-" in d["id"] else d["id"]
+        items.append({"kind": "crypto", "code": code, "symbol": d["symbol"].upper(),
+                      "name": d["name"], "title": display_name(d["symbol"].upper(), d["name"]),
+                      "price": q.get("price"), "change_pct": q.get("percent_change_24h"),
+                      "rank": d.get("rank"), "currency": "USD"})
+    return {"items": items, "page": page, "total": total,
+            "pages": math.ceil(total / per), "has_next": page * per < total,
+            "note": f"按市值排序, 共 {total} 个虚拟币, 可翻页或搜索"}
 
 def crypto_search(q):
     data = fetch("https://api.coingecko.com/api/v3/search?query=" + urllib.parse.quote(q), ttl=600)
@@ -766,6 +769,8 @@ window.openEvent=i=>{const e=i>=100?window._cal[i-100]:window._events[i];session
 
 let mKind='crypto',mPage=1;
 async function market(){main.innerHTML=`<h1>市场</h1>
+<p><input id="mq" placeholder="搜索代码或名称, 如 ETH / 600519 / 茅台 / AAPL" style="width:min(480px,80%);padding:9px 12px;border:1px solid #ccc;border-radius:6px" onkeydown="if(event.key==='Enter')location.href='/search?q='+encodeURIComponent(this.value)">
+<button class="btn" onclick="location.href='/search?q='+encodeURIComponent(document.getElementById('mq').value)">搜索</button></p>
 <div class="tabs">${[['crypto','虚拟币'],['a','A股'],['hk','港股'],['us','美股']].map(([k,t])=>
 `<button class="${mKind===k?'on':''}" onclick="mKind='${k}';mPage=1;market()">${t}</button>`).join('')}</div>
 <div id="list">加载中</div>`;loadList(mPage)}
