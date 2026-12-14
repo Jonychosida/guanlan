@@ -599,6 +599,14 @@ def calendar_events():
             if d and today <= d <= today + timedelta(days=90):
                 e = dict(e, date=d.isoformat())
                 out.append(e)
+    # 美联储已公布的 FOMC 会议日程(决策公布日), 来源 federalreserve.gov
+    for d in ("2027-01-27","2027-03-17","2027-04-28","2027-06-09",
+              "2027-07-28","2027-09-15","2027-10-27","2027-11-17"):
+        dd = date.fromisoformat(d)
+        if today <= dd <= today + timedelta(days=90):
+            out.append({"title": "美联储 FOMC 议息会议 · 利率决议公布",
+                        "source": "美联储日程", "date": d, "ts": None,
+                        "summary": "美联储公布利率决议, 可能影响股票与虚拟币价格。"})
     out.sort(key=lambda e: e["date"])
     return out[:20]
 
