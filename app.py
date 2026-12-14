@@ -596,14 +596,14 @@ def calendar_events():
                         d = date(today.year + 1, d.month, d.day)
                 except ValueError:
                     d = None
-            if d and today <= d <= today + timedelta(days=90):
+            if d and today <= d <= today + timedelta(days=180):
                 e = dict(e, date=d.isoformat())
                 out.append(e)
     # 美联储已公布的 FOMC 会议日程(决策公布日), 来源 federalreserve.gov
     for d in ("2027-01-27","2027-03-17","2027-04-28","2027-06-09",
               "2027-07-28","2027-09-15","2027-10-27","2027-11-17"):
         dd = date.fromisoformat(d)
-        if today <= dd <= today + timedelta(days=90):
+        if today <= dd <= today + timedelta(days=180):
             out.append({"title": "美联储 FOMC 议息会议 · 利率决议公布",
                         "source": "美联储日程", "date": d, "ts": None,
                         "summary": "美联储公布利率决议, 可能影响股票与虚拟币价格。"})
@@ -655,12 +655,12 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 async function api(u,opt){const r=await fetch(u,opt);return r.json()}
 const NAV=[['市场新闻','/'],['市场','/market'],['我的市场','/watchlist'],['日历','/calendar'],['数据','/data']];
 $('#nav').innerHTML=NAV.map(([t,u])=>`<a href="${u}" class="${location.pathname===u?'on':''}">${t}</a>`).join('')
- +`<button onclick="toggleLearn(event)">学习 ▾</button><div class="drop" id="learnDrop" style="display:none;right:20px">
+ +`<button onclick="toggleLearn(event)">学习 ▾</button><div class="drop" id="learnDrop" style="display:none;left:340px">
  ${[['投资基础指南','basics'],['期权策略入门','options'],['回报可视化工具','payoff'],['我们如何核实数据','data'],['名词表','glossary'],['关于本系统','about']]
  .map(([t,u])=>`<a href="/learn/${u}">${t}</a>`).join('')}</div>`;
 function toggleLearn(e){e.stopPropagation();const d=$('#learnDrop');d.style.display=d.style.display==='none'?'block':'none'}
 document.addEventListener('click',()=>{const d=$('#learnDrop');if(d)d.style.display='none'});
-api('/api/ticker').then(d=>{if(d.items&&d.items.length){const s=d.items.map(i=>`${esc(i.title)} ${fmt(i.price,i.currency)} ${pct(i.change_pct)}`).join('&nbsp;&nbsp;·&nbsp;&nbsp;');
+api('/api/ticker').then(d=>{if(d.items&&d.items.length){const s=d.items.map(i=>`${esc(i.title)} ${fmt(i.price,i.currency)}&nbsp;${pct(i.change_pct)}`).join('&nbsp;&nbsp;·&nbsp;&nbsp;');
 $('#ticker').innerHTML=`<span>${s}&nbsp;&nbsp;·&nbsp;&nbsp;${s}</span>`}});
 function rowHtml(i,extra=''){return `<div class="row"><div><a class="t" href="/asset?kind=${i.kind}&code=${encodeURIComponent(i.code)}&symbol=${encodeURIComponent(i.symbol)}">${esc(i.title)}</a>
 <div class="small">${{crypto:'虚拟币',a:'A股',hk:'港股',us:'美股'}[i.kind]||''}${i.rank?' · 市值排名 '+i.rank:''}</div></div>
@@ -757,7 +757,7 @@ evs.slice(0,2).map(i=>`<div class="small" style="margin-top:5px;line-height:1.4;
 if((start+d)%7===0&&d<days)cells+='</tr><tr>'}
 $('#cal').innerHTML=`<div class="pager"><button onclick="calMove(-1)">← 上月</button><b style="font-size:20px">${y} 年 ${m+1} 月</b><button onclick="calMove(1)">下月 →</button></div>
 <table style="width:100%;border-collapse:collapse"><tr>${['一','二','三','四','五','六','日'].map(w=>`<th style="padding:8px;border:1px solid #eee;color:#666">周${w}</th>`).join('')}</tr><tr>${cells}</tr></table>
-<div id="calDay"><h2>将要发生 / 近期事项</h2>${(window._cal||[]).map((e,i)=>eventRow(e,100+i)).join('')||'<p class="sub">未来90天暂无可确认日期的日程报道。</p>'}</div>`}
+<div id="calDay"><h2>将要发生 / 近期事项</h2>${(window._cal||[]).map((e,i)=>eventRow(e,100+i)).join('')||'<p class="sub">未来180天暂无可确认日期的日程报道。</p>'}</div>`}
 window.calMove=n=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+n,1);renderCal()};
 window.calDay=d=>{const y=calMonth.getFullYear(),m=calMonth.getMonth();
 const list=(window._cal||[]).map((e,i)=>[e,i]).filter(([e])=>{const t=new Date((e.date||'')+'T00:00:00');return t.getFullYear()===y&&t.getMonth()===m&&t.getDate()===d});
