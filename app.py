@@ -962,7 +962,7 @@ cells.push(`<td onclick="calDay(${d})" style="cursor:pointer;${window._calSel===
 (isToday?`<span style="display:inline-block;background:#111;color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700">${d}</span>`
 :`<b>${d}</b>`)+
 evs.slice(0,2).map(i=>{const e=window._cal[i],c=calKind(e.title)[1];
-return `<div style="margin-top:4px;background:#eef2ff;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;font-size:11px;line-height:1.35;overflow:hidden">${esc(calShort(e.title))}…</div>`}).join('')+
+return `<div onclick="event.stopPropagation();openEvent(${100+i})" style="margin-top:4px;background:#eef2ff;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;font-size:11px;line-height:1.35;overflow:hidden">${esc(calShort(e.title))}…</div>`}).join('')+
 (evs.length>2?`<div class="small">+${evs.length-2}</div>`:'')+'</td>')}
 const total=start+days,trail=(7-total%7)%7;
 for(let k=1;k<=trail;k++)cells.push(`<td style="color:#bbb">${k}</td>`);
